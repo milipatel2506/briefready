@@ -166,7 +166,15 @@ export default function ReviewApp() {
 
   return (
     <div className="min-h-screen text-ink">
-      <header className="border-b border-line/80 bg-sheet/70 backdrop-blur">
+      {review && tab !== "review" && (
+        <div className="hidden print:block" aria-hidden="true">
+          <h1 className="font-display text-2xl font-semibold">
+            {tab === "brief" ? "Project brief (draft)" : tab === "checklist" ? "Deliverables checklist" : "Questions for the client"}
+          </h1>
+          <pre className="font-display mt-4 whitespace-pre-wrap text-[12pt] leading-relaxed">{texts[tab]}</pre>
+        </div>
+      )}
+      <header className="border-b border-line/80 bg-sheet/70 backdrop-blur print:hidden">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5">
           <div className="flex items-center gap-3">
             <Logo />
@@ -181,7 +189,7 @@ export default function ReviewApp() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 pb-10 pt-8">
+      <main className="mx-auto max-w-6xl px-4 pb-10 pt-8 print:hidden">
         {editing && (
           <>
             <div className="grid items-start gap-8 lg:grid-cols-[1.05fr_1fr]">
@@ -433,7 +441,7 @@ export default function ReviewApp() {
                     <div className="mt-3 flex flex-wrap gap-2">
                       <button type="button" onClick={() => copy(texts[tab], tab === "brief" ? "Brief" : tab === "checklist" ? "Checklist" : "Questions")}
                         className={`${BTN_DARK} cursor-pointer`}>
-                        Copy
+                        {tab === "brief" ? "Copy brief" : tab === "checklist" ? "Copy checklist" : "Copy questions"}
                       </button>
                       {tab === "questions" && (
                         <button type="button" onClick={() => copy(buildClientMessage(review), "Message to client")}
@@ -441,9 +449,13 @@ export default function ReviewApp() {
                           Copy as message to client
                         </button>
                       )}
+                      <button type="button" onClick={() => window.print()}
+                        className={`${BTN_LIGHT} cursor-pointer`}>
+                        Save as PDF
+                      </button>
                       <button type="button" onClick={() => download(texts[tab], `${tab}.${tab === "questions" ? "txt" : "md"}`)}
                         className={`${BTN_LIGHT} cursor-pointer`}>
-                        Download
+                        Download text
                       </button>
                       <button type="button" onClick={() => regenerate(tab)} disabled={!edited[tab]}
                         className={`${BTN_LIGHT} cursor-pointer`}>
@@ -458,7 +470,7 @@ export default function ReviewApp() {
         )}
       </main>
 
-      <footer className="mx-auto max-w-6xl border-t border-line px-4 py-6 text-xs leading-relaxed text-muted">
+      <footer className="mx-auto max-w-6xl border-t border-line px-4 py-6 text-xs leading-relaxed text-muted print:hidden">
         BriefReady reads only the words you paste and checks every quotation against them. It can miss unusual phrasing, so read each point before you send anything. English requests work best.
       </footer>
 
