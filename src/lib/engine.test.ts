@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findQuote, reviewRequest, verifyQuote, type Item, type Review } from "./engine";
+import { findQuote, formatDay, resolveRelative, reviewRequest, verifyQuote, type Item, type Review } from "./engine";
 import { SAMPLES } from "./lexicon";
 import { buildBrief, buildChecklist, buildClientMessage, buildQuestions } from "./output";
 
@@ -159,6 +159,49 @@ describe("regressions from messy real-world requests", () => {
     expect(resp?.role).toBe("builder");
     expect(resp?.quote?.text).toBe("Voice-over will be provided by you");
     expect(keys(r, "Missing")).not.toContain("materials");
+  });
+});
+
+describe("a written list of pages", () => {
+  const pages = (r: Review) => r.items.filter((i) => i.category === "Page" && i.quote).map((i) => i.quote!.text);
+  it("splits “home, shop, about and contact” into separate pages, each quoted", () => {
+    const r = reviewRequest("I need a website with pages: home, shop, about us and contact.");
+    expect(pages(r)).toEqual(["home", "shop", "about us", "contact"]);
+    for (const i of r.items.filter((x) => x.quote)) expect(verifyQuote(r.text, i.quote)).toBe(true);
+  });
+  it("reads the list that follows a page count", () => {
+    const r = reviewRequest("We need 3 pages: home, about and FAQ.");
+    expect(pages(r)).toContain("home");
+    expect(pages(r)).toContain("FAQ");
+  });
+  it("does not turn an ordinary sentence into pages", () => {
+    const r = reviewRequest("I want pages like the ones on that other big company website.");
+    expect(pages(r)).toEqual([]);
+  });
+  it("does not use the word “and” or an article as part of a page name", () => {
+    const r = reviewRequest("Pages such as a home page, the shop and a blog.");
+    for (const p of pages(r)) expect(p).not.toMatch(/^(and|a|the)\b/i);
+  });
+});
+
+describe("relative dates", () => {
+  const sunday = new Date(2026, 11, 13); // Sunday 13 December 2026
+  it("works out the likely date from the day the request was sent, and keeps it Unclear", () => {
+    const r = reviewRequest("I need the website by Friday.", undefined, sunday);
+    const it = r.items.find((i) => i.category === "Date")!;
+    expect(it.label).toBe("Unclear");
+    expect(it.reason).toContain("Friday 18 December 2026");
+    expect(it.question ?? r.questions.map((q) => q.text).join(" ")).toContain("18 December 2026");
+  });
+  it("adds no guess when the sending day is not known", () => {
+    const r = reviewRequest("I need the website by Friday.");
+    expect(r.items.find((i) => i.category === "Date")!.reason).not.toContain("probably");
+  });
+  it("resolves common phrases", () => {
+    expect(formatDay(resolveRelative("tomorrow", sunday)!)).toContain("14 December");
+    expect(formatDay(resolveRelative("end of the month", sunday)!)).toContain("31 December");
+    expect(formatDay(resolveRelative("next week", sunday)!)).toContain("Monday 14 December");
+    expect(resolveRelative("this weekend", sunday)).toBeNull();
   });
 });
 

@@ -15,13 +15,13 @@ Run it locally:
 ```bash
 npm install
 npm run dev      # http://localhost:3000
-npm test         # 33 engine tests
+npm test         # 40 engine tests
 npm run build    # production build
 ```
 
 ## How it works
 
-The whole review runs in the browser. Nothing is sent to a server and nothing is stored.
+The whole review runs in the browser. Nothing is sent to a server. The pasted text is kept in the browser tab only, so a refresh does not lose it, and it is gone when the tab closes.
 
 | Stage | What it does | Code |
 |---|---|---|
@@ -48,7 +48,9 @@ Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Vitest. No databa
 
 - English requests work best. The rules do not understand every phrasing, so each point should be read before it is sent to a client.
 - The quote check proves the words are in the request, not that the meaning was read correctly. Negation and conditional cues reduce this risk but do not remove it.
-- Named pages are found when written as "a menu page". A list such as "home, shop, about" is not split into pages.
+- Pages are found when written as "a menu page" or as a list after the word "pages", such as "pages: home, shop, about and contact". A list written some other way is not split.
+- A relative date such as "next Friday" is worked out from the "Request sent on" date, but it stays Unclear until the client confirms it, because "next" can mean two different days.
+- "Save as PDF" uses the browser's print dialog, so the result depends on the browser.
 
 ## Team
 

@@ -169,7 +169,32 @@ function settlesFromAct(act: string): string[] {
 
 type Cand = Omit<Item, "id"> & { force?: boolean };
 
-export function reviewRequest(rawText: string, forcedType?: ProjectType): Review {
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+export function formatDay(d: Date): string {
+  return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" }).replace(",", "");
+}
+
+/** Works out what a relative phrase probably means, given the day the request was sent. */
+export function resolveRelative(phrase: string, base: Date): Date | null {
+  const p = phrase.toLowerCase().replace(/^by\s+/, "").replace(/\s+/g, " ").trim();
+  const at = (n: number) => new Date(base.getFullYear(), base.getMonth(), base.getDate() + n);
+  if (p === "tomorrow") return at(1);
+  if (p === "tonight") return at(0);
+  const wd = /^(?:next )?(sunday|monday|tuesday|wednesday|thursday|friday|saturday)$/.exec(p);
+  if (wd) {
+    const diff = (WEEKDAYS.indexOf(wd[1]) - base.getDay() + 7) % 7;
+    return at(diff === 0 ? 7 : diff);
+  }
+  if (p === "next week") return at((8 - base.getDay()) % 7 || 7);
+  if (/^end of (?:the )?week$/.test(p)) return at((5 - base.getDay() + 7) % 7);
+  if (/^end of (?:the )?month$/.test(p)) return new Date(base.getFullYear(), base.getMonth() + 1, 0);
+  if (/^end of (?:the )?year$/.test(p)) return new Date(base.getFullYear(), 11, 31);
+  if (p === "next month") return new Date(base.getFullYear(), base.getMonth() + 1, 1);
+  return null;
+}
+
+export function reviewRequest(rawText: string, forcedType?: ProjectType, sentOn?: Date): Review {
   const text = rawText;
   const empty: Review = { text, projectType: forcedType ?? "other", typeDetected: !forcedType, items: [], questions: [], rejected: 0 };
   if (!text.trim()) return empty;
@@ -313,6 +338,41 @@ export function reviewRequest(rawText: string, forcedType?: ProjectType): Review
     "blank", "in", "on", "at", "it", "its", "your", "their", "his", "her", "any", "no", "per", "another", "website", "site", "app",
     "mobile", "the", "a", "an", "my", "our",
   ]);
+  // 4a. a written list of pages: “5 pages: home, shop, about, contact and FAQ”
+  const listRe = /(?<![\w'’-])pages?\s*(?::|\s+like|\s+such\s+as|\s+including|\s+includes?|\s+are)\s*(?<list>[^.;!?\n]+)/gi;
+  for (const m of text.matchAll(listRe)) {
+    const list = m.groups!.list;
+    const listStart = m.index! + m[0].length - list.length;
+    const found: { s: number; e: number; name: string }[] = [];
+    let valid = true;
+    for (const part of list.matchAll(/[^,&/]+/g)) {
+      let at = listStart + part.index!;
+      for (const piece of part[0].split(/(\s+and\s+)/i)) {
+        const here = at;
+        at += piece.length;
+        if (/^\s+and\s+$/i.test(piece)) continue;
+        const lead = /^\s*(?:(?:a|an|the|our|my)\s+)?/i.exec(piece)![0].length;
+        const name = piece.slice(lead).trim();
+        if (!name) continue;
+        const words = name.split(/\s+/);
+        if (words.length > 3 || !/^[A-Za-z][A-Za-z' -]*$/.test(name) || PAGE_FORBID.has(words[0].toLowerCase()) || /^etc$/i.test(name)) {
+          valid = false;
+          break;
+        }
+        const s = here + lead + (piece.slice(lead).length - piece.slice(lead).trimStart().length);
+        found.push({ s, e: s + name.length, name });
+      }
+      if (!valid) break;
+    }
+    if (!valid || found.length < 2 || found.length > 12) continue;
+    for (const f of found) {
+      push({
+        label: "Confirmed", category: "Page", value: cap(f.name), quote: span(f.s, f.e), statement: `Page: ${cap(f.name)}`,
+        reason: "A page is named by the client.",
+      });
+    }
+  }
+
   const pageRe = new RegExp(`(?<![\\w'’-])((?:(?:a|an|the|our|my)\\s+)?(?:${WORD}\\s+)?${WORD})\\s+pages?\\b`, "gi");
   for (const m of text.matchAll(pageRe)) {
     const full = m[1];
@@ -405,10 +465,20 @@ export function reviewRequest(rawText: string, forcedType?: ProjectType): Review
     /(?<![\w-])(?:tomorrow|tonight|this\s+(?:week|weekend|month)|next\s+(?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|end\s+of\s+(?:the\s+)?(?:week|month|year)|(?:by\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b/gi;
   for (const m of text.matchAll(relRe)) {
     const [s, e] = tighten(text, m.index!, m.index! + m[0].length);
+    const phrase = text.slice(s, e);
+    const guess = sentOn && !Number.isNaN(sentOn.getTime()) ? resolveRelative(phrase, sentOn) : null;
+    const nextNote = /^next\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i.test(phrase.trim())
+      ? " “Next” can also mean the one after that, so this needs a check."
+      : "";
     push({
-      label: "Unclear", category: "Date", quote: span(s, e), statement: `Relative date: “${text.slice(s, e)}”`,
-      reason: "A relative date depends on when the request was written, so the exact date is not known.", key: "deadline", priority: 1,
-      question: "By what exact date must it be finished? You wrote {term}.",
+      label: "Unclear", category: "Date", quote: span(s, e), statement: `Relative date: “${phrase}”`,
+      reason: guess
+        ? `A relative date depends on when the request was written. If it was sent on ${formatDay(sentOn!)}, this probably means ${formatDay(guess)}.${nextNote} It stays unclear until the client confirms it.`
+        : "A relative date depends on when the request was written, so the exact date is not known.",
+      key: "deadline", priority: 1,
+      question: guess
+        ? `By what exact date must it be finished? You wrote {term}. If it was sent on ${formatDay(sentOn!)}, we read that as ${formatDay(guess)}. Is that right?`
+        : "By what exact date must it be finished? You wrote {term}.",
     });
   }
 

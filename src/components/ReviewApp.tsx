@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { reviewRequest, type Item, type Review } from "@/lib/engine";
 import { PROJECT_TYPES, SAMPLES, type ProjectType } from "@/lib/lexicon";
 import { buildBrief, buildChecklist, buildClientMessage, buildQuestions, counts } from "@/lib/output";
@@ -10,6 +10,17 @@ type Filter = "All" | Item["label"];
 type TextKey = "brief" | "checklist" | "questions";
 
 const MAX_CHARS = 8000;
+const DRAFT_KEY = "briefready-draft";
+
+function todayString(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function parseDay(v: string): Date | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : undefined;
+}
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "review", label: "Review" },
@@ -93,15 +104,41 @@ export default function ReviewApp() {
   const [texts, setTexts] = useState<Record<TextKey, string>>({ brief: "", checklist: "", questions: "" });
   const [edited, setEdited] = useState<Record<TextKey, boolean>>({ brief: false, checklist: false, questions: false });
   const [toast, setToast] = useState("");
+  const [sentOn, setSentOn] = useState("");
+  const restored = useRef(false);
+
+  // Keep the pasted text for this browser tab only, so a refresh does not lose it. It never leaves the browser.
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      setSentOn(todayString());
+      try {
+        const saved = window.sessionStorage.getItem(DRAFT_KEY);
+        if (saved) setInput(saved.slice(0, MAX_CHARS));
+      } catch {
+        /* storage can be blocked; the tool still works */
+      }
+      restored.current = true;
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
+  useEffect(() => {
+    if (!restored.current) return;
+    try {
+      if (input) window.sessionStorage.setItem(DRAFT_KEY, input);
+      else window.sessionStorage.removeItem(DRAFT_KEY);
+    } catch {
+      /* ignore */
+    }
+  }, [input]);
 
   const say = (msg: string) => {
     setToast(msg);
     window.setTimeout(() => setToast(""), 2200);
   };
 
-  function run(text: string, type: "auto" | ProjectType) {
+  function run(text: string, type: "auto" | ProjectType, day: string = sentOn) {
     if (!text.trim()) return;
-    const r = reviewRequest(text, type === "auto" ? undefined : type);
+    const r = reviewRequest(text, type === "auto" ? undefined : type, parseDay(day));
     setReview(r);
     setTexts({ brief: buildBrief(r, withQuotes), checklist: buildChecklist(r), questions: buildQuestions(r) });
     setEdited({ brief: false, checklist: false, questions: false });
@@ -184,7 +221,7 @@ export default function ReviewApp() {
             </div>
           </div>
           <p className="flex items-center gap-1.5 rounded-full border border-line bg-sheet px-3 py-1 text-xs text-muted">
-            <Lock /> Runs in your browser. Nothing is sent or stored.
+            <Lock /> Runs in your browser. Nothing is sent to a server.
           </p>
         </div>
       </header>
@@ -241,7 +278,18 @@ export default function ReviewApp() {
                     <option value="auto">Detect automatically</option>
                     {PROJECT_TYPES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
                   </select>
+                  <span className="flex items-center gap-2">
+                    <label className="text-sm text-muted" htmlFor="senton">Request sent on</label>
+                    <input
+                      id="senton"
+                      type="date"
+                      value={sentOn}
+                      onChange={(e) => setSentOn(e.target.value)}
+                      className="cursor-pointer rounded-lg border border-line bg-white px-2.5 py-1.5 text-sm"
+                    />
+                  </span>
                 </div>
+                <p className="mt-1 text-xs text-muted">Used only to work out dates like “next Friday”.</p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button type="button" disabled={!input.trim()} onClick={() => run(input, typeChoice)} className={`${BTN_DARK} cursor-pointer`}>
                     Review request
@@ -298,6 +346,16 @@ export default function ReviewApp() {
                 {PROJECT_TYPES.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
               </select>
               <span className="text-xs text-muted">Changing it changes which decisions are checked.</span>
+              <span className="flex items-center gap-2">
+                <label htmlFor="senton2" className="text-sm text-muted">Request sent on</label>
+                <input
+                  id="senton2"
+                  type="date"
+                  value={sentOn}
+                  onChange={(e) => { setSentOn(e.target.value); run(review.text, typeChoice, e.target.value); }}
+                  className="cursor-pointer rounded-lg border border-line bg-white px-2.5 py-1.5 text-sm"
+                />
+              </span>
             </div>
 
             <dl className="mb-5 grid grid-cols-3 gap-3" aria-label="Summary">
