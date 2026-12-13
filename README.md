@@ -1,36 +1,55 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# BriefReady
 
-## Getting Started
+Paste a project request and get an editable brief that separates what the client **confirmed** from what is **unclear** and what is **missing**. Built by Team Binary for the TryHackingMe Hackathon (BuildX), Round 2.
 
-First, run the development server:
+Freelancers and small teams usually receive requests such as "Build a modern website quickly". That sentence does not say how many pages, who supplies the content, or what "quickly" means. BriefReady makes those gaps visible before work starts, and it never fills them in with guesses.
+
+## Try it
+
+1. Open the app and paste a request, or press one of the four example buttons.
+2. Read the **Review** tab. The original request is on the left with highlighted phrases. Each point on the right is labelled **Confirmed**, **Unclear** or **Missing**. Confirmed and Unclear points show the client's own words.
+3. Open **Brief**, **Checklist** and **Questions**. Each is editable. Use **Copy** (or **Copy as message to client**) to send it.
+
+Run it locally:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run dev      # http://localhost:3000
+npm test         # 33 engine tests
+npm run build    # production build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## How it works
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The whole review runs in the browser. Nothing is sent to a server and nothing is stored.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Stage | What it does | Code |
+|---|---|---|
+| 1. Extract | Rules and word lists find deliverables, pages, features, dates, budget, responsibilities, tools, revisions and more. Every match records its exact position in the request. | `src/lib/engine.ts` |
+| 2. Merge vague wording | Words such as "modern", "ASAP" or "simple to update" are flagged, each tied to the decision it leaves open. | `src/lib/lexicon.ts` |
+| 3. Verify | Every Confirmed or Unclear point must carry a quote. Code checks that the quote appears in the request at that position (ignoring spacing, case and curly quotes). A point that fails is dropped. | `verifyQuote` |
+| 4. Demote | Negated, optional or conditional wording ("not", "maybe", "if possible", "later") turns a Confirmed point into Unclear. | `cueAround` |
+| 5. Compare | The request is compared with a checklist of decisions for the project type (website, app, design, writing, video, other). Unsettled decisions become Missing points. | `DECISIONS` |
+| 6. Generate | The brief and checklist are built from **Confirmed points only**. Everything else reads "To be confirmed". Questions are merged by topic and sorted by priority. | `src/lib/output.ts` |
 
-## Learn More
+The guarantee that matters: nothing appears as confirmed unless it has a quote that exists in the original request. This is covered by tests that run on every sample.
 
-To learn more about Next.js, take a look at the following resources:
+## Technology
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Vitest. No database, no accounts, no external APIs.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Disclosure (event rules)
 
-## Deploy on Vercel
+- **AI assistance:** this project was built with the help of an AI coding assistant (Claude Code). It helped write and test the code and the documentation. The team reviewed and is responsible for the result.
+- **AI inside the product:** none in Round 2. The review engine is rules-based and deterministic.
+- **Libraries:** Next.js, React, Tailwind CSS, Vitest and their dependencies, all open source. The project was started from the `create-next-app` template.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Known limits
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- English requests work best. The rules do not understand every phrasing, so each point should be read before it is sent to a client.
+- The quote check proves the words are in the request, not that the meaning was read correctly. Negation and conditional cues reduce this risk but do not remove it.
+- Named pages are found when written as "a menu page". A list such as "home, shop, about" is not split into pages.
+
+## Team
+
+Team Binary, Pandit Deendayal Energy University: Mili Patel (frontend, interface and testing) and Krishna Gajera (engine, backend and deployment).
